@@ -60,3 +60,12 @@ export function processImage(imageData) {
   }
   return imageData;
 }
+
+function isValidBase64(str) {
+  if (typeof str !== 'string') return false;
+  try {
+    return btoa(atob(str)) === str;
+  } catch (err) {
+    return false;
+  }
+}

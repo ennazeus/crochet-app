@@ -12,16 +12,14 @@ function migrateBackup(data) {
     switch (version) {
 
       case 1:
-        data = migrateV1toV2(data);
+
         version = 2;
         break;
 
       default:
         throw new Error(`Okänd backup-version: ${version}`);
     }
-
   }
-
   return data;
 }
 

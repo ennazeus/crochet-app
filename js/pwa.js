@@ -1,5 +1,4 @@
 // js/pwa.js
-console.log("PWA JS loaded");
 function ensureUpdateToast() {
   let host = document.getElementById("pwaUpdateToastHost");
   if (host) return host;
@@ -18,7 +17,12 @@ function ensureUpdateToast() {
   return host;
 }
 
-function showUpdateToast(onUpdate) {
+let dismissedWorker = null;
+let updateRequested = false;
+
+function showUpdateToast(worker) {
+  if (!worker || worker === dismissedWorker) return;
+
   const host = ensureUpdateToast();
 
   host.innerHTML = `
@@ -36,8 +40,15 @@ function showUpdateToast(onUpdate) {
     </div>
   `;
 
-  host.querySelector("#pwaUpdateNow")?.addEventListener("click", onUpdate);
+  host.querySelector("#pwaUpdateNow")?.addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    updateRequested = true;
+    button.disabled = true;
+    button.textContent = "Uppdaterar…";
+    worker.postMessage({ type: "SKIP_WAITING" });
+  });
   host.querySelector("#pwaUpdateLater")?.addEventListener("click", () => {
+    dismissedWorker = worker;
     host.innerHTML = "";
   });
 }
@@ -48,34 +59,39 @@ export async function registerPWA() {
   try {
     const reg = await navigator.serviceWorker.register("./service-worker.js");
 
-    // Om det redan finns en waiting SW (t.ex. efter reload)
-    if (reg.waiting) {
-      showUpdateToast(() => {
-        reg.waiting.postMessage({ type: "SKIP_WAITING" });
-      });
-    }
+    showUpdateToast(reg.waiting);
 
-    // När en ny version hittas
     reg.addEventListener("updatefound", () => {
       const newWorker = reg.installing;
       if (!newWorker) return;
 
       newWorker.addEventListener("statechange", () => {
-        if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-          // Ny version redo, men väntar
-          showUpdateToast(() => {
-            reg.waiting?.postMessage({ type: "SKIP_WAITING" });
-          });
+        if (
+          newWorker.state === "installed" &&
+          navigator.serviceWorker.controller &&
+          reg.waiting === newWorker
+        ) {
+          showUpdateToast(newWorker);
         }
       });
     });
 
-    // När nya SW tar kontroll → reload för att få nya assets
+    let hasController = Boolean(navigator.serviceWorker.controller);
     let refreshing = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
+      const shouldReload = hasController || updateRequested;
+      hasController = true;
+      if (!shouldReload) return;
       if (refreshing) return;
       refreshing = true;
       window.location.reload();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      reg.update().catch((err) => {
+        console.warn("PWA-uppdatering kunde inte kontrolleras:", err);
+      });
     });
 
   } catch (err) {

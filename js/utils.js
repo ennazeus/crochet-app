@@ -49,15 +49,6 @@ export function qsa(selector, root = document) {
   return Array.from(root.querySelectorAll(selector));
 }
 
-function isValidBase64(str) {
-  if (typeof str !== 'string') return false;
-  try {
-    return btoa(atob(str)) === str;
-  } catch (err) {
-    return false;
-  }
-}
-
 export function downloadJson(obj, filename) {
   const blob = new Blob(
     [JSON.stringify(obj, null, 2)],

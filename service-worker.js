@@ -1,6 +1,6 @@
 // service-worker.js
 
-const APP_VERSION = "v1.1.2"; // <-- bumpa vid deploy (v1.0.1, v1.1.0 etc)
+const APP_VERSION = "v1.1.3";
 const PRECACHE = `precache-${APP_VERSION}`;
 const RUNTIME = `runtime-${APP_VERSION}`;
 
@@ -10,9 +10,11 @@ const PRECACHE_URLS = [
   "./index.html",
   "./create.html",
   "./pattern.html",
+  "./help.html",
   "./offline.html",
 
   "./vendor/bootstrap/css/bootstrap.min.css",
+  "./css/mystyle.css",
 
   "./js/db.js",
   "./js/utils.js",
@@ -30,21 +32,17 @@ const PRECACHE_URLS = [
   "./resources/favicon.png"
 ];
 
-// Install: ladda app shell i cache
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(PRECACHE);
-
-    for (const url of PRECACHE_URLS) {
-      try {
-        await cache.add(url);
-      } catch (err) {
-        console.warn("Misslyckades att cacha:", url);
-      }
+    try {
+      const cache = await caches.open(PRECACHE);
+      await cache.addAll(PRECACHE_URLS);
+    } catch (err) {
+      await caches.delete(PRECACHE);
+      console.error("Service worker kunde inte cacha appens grundfiler:", err);
+      throw err;
     }
   })());
-
-  self.skipWaiting();
 });
 
 // Activate: rensa gamla caches + ta kontroll
@@ -61,7 +59,7 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
-// Meddelande-kanal (för att trigga skipWaiting från UI)
+// Aktivera en väntande version först efter användarens bekräftelse.
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
@@ -69,38 +67,77 @@ self.addEventListener("message", (event) => {
 });
 
 // Helpers
-async function cacheFirst(req) {
-  const cache = await caches.open(RUNTIME);
-  const cached = await cache.match(req);
-  if (cached) return cached;
-
-  const fresh = await fetch(req);
-  if (fresh && fresh.ok) cache.put(req, fresh.clone());
-  return fresh;
+async function cacheResponse(cache, req, response) {
+  if (response && response.ok) {
+    try {
+      await cache.put(req, response.clone());
+    } catch (err) {
+      console.warn("Svar kunde inte sparas i cache:", req.url, err);
+    }
+  }
+  return response;
 }
 
-async function staleWhileRevalidate(req) {
-  const cache = await caches.open(RUNTIME);
-  const cached = await cache.match(req);
+async function cacheFirst(req) {
+  let cache;
+  try {
+    cache = await caches.open(RUNTIME);
+    const cached = await cache.match(req);
+    if (cached) return cached;
+  } catch (err) {
+    console.warn("Svar kunde inte läsas ur cache:", req.url, err);
+  }
 
-  const fetchPromise = fetch(req).then((fresh) => {
-    if (fresh && fresh.ok) cache.put(req, fresh.clone());
-    return fresh;
-  }).catch(() => null);
+  const fresh = await fetch(req);
+  return cache ? cacheResponse(cache, req, fresh) : fresh;
+}
 
+async function staleWhileRevalidate(req, event) {
+  const cachePromise = caches.open(RUNTIME);
+  const cachedPromise = cachePromise
+    .then((cache) => cache.match(req))
+    .catch((err) => {
+      console.warn("Svar kunde inte läsas ur cache:", req.url, err);
+      return null;
+    });
+
+  const fetchPromise = fetch(req)
+    .then(async (fresh) => {
+      try {
+        const cache = await cachePromise;
+        return await cacheResponse(cache, req, fresh);
+      } catch (err) {
+        console.warn("Runtime-cache kunde inte öppnas:", err);
+        return fresh;
+      }
+    })
+    .catch(async () => (await cachedPromise) || null);
+
+  event.waitUntil(fetchPromise.then(() => undefined));
+
+  const cached = await cachedPromise;
   return cached || (await fetchPromise) || new Response("Offline", { status: 503 });
 }
 
 async function networkFirst(req) {
-  const cache = await caches.open(RUNTIME);
   try {
     const fresh = await fetch(req);
-    if (fresh && fresh.ok) cache.put(req, fresh.clone());
-    return fresh;
+    try {
+      const cache = await caches.open(RUNTIME);
+      return await cacheResponse(cache, req, fresh);
+    } catch (err) {
+      console.warn("Navigationssvar kunde inte cachas:", req.url, err);
+      return fresh;
+    }
   } catch {
-    const cached = await cache.match(req);
-    if (cached) return cached;
-    return caches.match("./offline.html");
+    try {
+      const cache = await caches.open(RUNTIME);
+      const cached = await cache.match(req);
+      if (cached) return cached;
+    } catch (err) {
+      console.warn("Navigationssvar kunde inte läsas ur cache:", req.url, err);
+    }
+    return caches.match(new URL("./offline.html", self.registration.scope).href);
   }
 }
 
@@ -110,6 +147,7 @@ self.addEventListener("fetch", (event) => {
 
   // Bara hantera same-origin
   if (url.origin !== self.location.origin) return;
+  if (req.method !== "GET") return;
 
   // Navigationsförfrågningar: network-first (för att alltid få senaste versionen av appen)
   if (req.mode === "navigate") {
@@ -124,7 +162,7 @@ self.addEventListener("fetch", (event) => {
     req.destination === "image" ||
     url.pathname.endsWith(".webmanifest")
   ) {
-    event.respondWith(staleWhileRevalidate(req));
+    event.respondWith(staleWhileRevalidate(req, event));
     return;
   }
 
