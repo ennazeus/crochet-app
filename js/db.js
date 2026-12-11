@@ -16,7 +16,7 @@ export function openDb() {
     };
 
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(getTransactionError(tx, req));
+    req.onerror = () => reject(req.error || new Error("IndexedDB-databasen kunde inte öppnas."));
   });
 }
 
@@ -77,7 +77,7 @@ export async function idbDelete(store, key) {
     const tx = db.transaction(store, "readwrite");
     const st = tx.objectStore(store);
     const req = st.delete(key);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => reject(getTransactionError(tx, req));
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(getTransactionError(tx, req));
     tx.onabort = () => reject(getTransactionError(tx, req));
