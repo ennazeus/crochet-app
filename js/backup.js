@@ -82,7 +82,7 @@ export async function exportSinglePattern(patternId) {
   };
 
   const safeName = pattern.name ? slugify(pattern.name) : "pattern";
-  const filename = `crochet-pattern-${safeName}.json`;
+  const filename = `${safeName}-crochet-pattern.json`;
 
   downloadJson(exportObj, filename);
 }
