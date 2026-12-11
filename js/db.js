@@ -16,8 +16,12 @@ export function openDb() {
     };
 
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => reject(getTransactionError(tx, req));
   });
+}
+
+function getTransactionError(tx, request) {
+  return tx.error || request.error || new Error("IndexedDB-transaktionen misslyckades.");
 }
 
 export async function idbGet(store, key) {
@@ -26,8 +30,14 @@ export async function idbGet(store, key) {
     const tx = db.transaction(store, "readonly");
     const st = tx.objectStore(store);
     const req = st.get(key);
-    req.onsuccess = () => resolve(req.result ?? null);
-    req.onerror = () => reject(req.error);
+    let result = null;
+    req.onsuccess = () => {
+      result = req.result ?? null;
+    };
+    req.onerror = () => reject(getTransactionError(tx, req));
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(getTransactionError(tx, req));
+    tx.onabort = () => reject(getTransactionError(tx, req));
   });
 }
 
@@ -37,8 +47,14 @@ export async function idbGetAll(store) {
     const tx = db.transaction(store, "readonly");
     const st = tx.objectStore(store);
     const req = st.getAll();
-    req.onsuccess = () => resolve(req.result ?? []);
-    req.onerror = () => reject(req.error);
+    let result = [];
+    req.onsuccess = () => {
+      result = req.result ?? [];
+    };
+    req.onerror = () => reject(getTransactionError(tx, req));
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(getTransactionError(tx, req));
+    tx.onabort = () => reject(getTransactionError(tx, req));
   });
 }
 
@@ -48,8 +64,10 @@ export async function idbPut(store, value) {
     const tx = db.transaction(store, "readwrite");
     const st = tx.objectStore(store);
     const req = st.put(value);
-    req.onsuccess = () => resolve(true);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => reject(getTransactionError(tx, req));
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(getTransactionError(tx, req));
+    tx.onabort = () => reject(getTransactionError(tx, req));
   });
 }
 
@@ -59,8 +77,10 @@ export async function idbDelete(store, key) {
     const tx = db.transaction(store, "readwrite");
     const st = tx.objectStore(store);
     const req = st.delete(key);
-    req.onsuccess = () => resolve(true);
     req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(getTransactionError(tx, req));
+    tx.onabort = () => reject(getTransactionError(tx, req));
   });
 }
 

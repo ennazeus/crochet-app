@@ -28,6 +28,26 @@ async function saveProgress(progress) {
   await idbPut("progress", progress);
 }
 
+function cloneProgress(progress) {
+  const checked = {};
+  for (const [partKey, rows] of Object.entries(progress.checked || {})) {
+    checked[partKey] = { ...rows };
+  }
+  return { ...progress, checked };
+}
+
+async function saveProgressChange(progress) {
+  try {
+    await saveProgress(progress);
+    currentProgress = progress;
+    return true;
+  } catch (error) {
+    console.error("Progressen kunde inte sparas:", error);
+    alert("Progressen kunde inte sparas. Kontrollera lagringsutrymmet och försök igen.");
+    return false;
+  }
+}
+
 function renderTextBlock(text, kind = "intro") {
  const t = String(text ?? "").trim();
   if (!t) return "";
@@ -175,8 +195,8 @@ function renderDescriptionColumns(root, description) {
   }
 }
 
-function ensureProgressBucket(partKey) {
-  if (!currentProgress.checked[partKey]) currentProgress.checked[partKey] = {};
+function ensureProgressBucket(partKey, progress = currentProgress) {
+  if (!progress.checked[partKey]) progress.checked[partKey] = {};
 }
 
 
@@ -498,24 +518,26 @@ content.addEventListener("click", async (e) => {
     const partKey = checkAllBtn.dataset.partkey;
     if (!partKey) return;
 
-    ensureProgressBucket(partKey);
-
     // hitta alla checkboxar i den delens card
     const card = checkAllBtn.closest(".card");
     const cbs = card?.querySelectorAll('input.row-check');
     if (!cbs?.length) return;
 
+    const nextProgress = cloneProgress(currentProgress);
+    ensureProgressBucket(partKey, nextProgress);
+    cbs.forEach(cb => {
+      const rowNo = cb.dataset.row;
+      nextProgress.checked[partKey][rowNo] = true;
+    });
+    if (!(await saveProgressChange(nextProgress))) return;
+
     cbs.forEach(cb => {
       cb.checked = true;
-      const rowNo = cb.dataset.row;
-      currentProgress.checked[partKey][rowNo] = true;
-
       const rowEl = cb.closest(".row-item");
       setRowDone(rowEl, true);
-      updateNextRowHighlight(card);
     });
 
-    await saveProgress(currentProgress);
+    updateNextRowHighlight(card);
     updatePartProgressUI(partKey);
     return;
   }
@@ -527,23 +549,25 @@ content.addEventListener("click", async (e) => {
     const partKey = uncheckAllBtn.dataset.partkey;
     if (!partKey) return;
 
-    ensureProgressBucket(partKey);
-
     const card = uncheckAllBtn.closest(".card");
     const cbs = card?.querySelectorAll('input.row-check');
     if (!cbs?.length) return;
 
+    const nextProgress = cloneProgress(currentProgress);
+    ensureProgressBucket(partKey, nextProgress);
+    cbs.forEach(cb => {
+      const rowNo = cb.dataset.row;
+      nextProgress.checked[partKey][rowNo] = false;
+    });
+    if (!(await saveProgressChange(nextProgress))) return;
+
     cbs.forEach(cb => {
       cb.checked = false;
-      const rowNo = cb.dataset.row;
-      currentProgress.checked[partKey][rowNo] = false;
-
       const rowEl = cb.closest(".row-item");
       setRowDone(rowEl, false);
-      updateNextRowHighlight(card);
     });
 
-    await saveProgress(currentProgress);
+    updateNextRowHighlight(card);
     updatePartProgressUI(partKey);
     return;
   }
@@ -563,7 +587,6 @@ content.addEventListener("click", async (e) => {
   if (!cbs.length) return;
 
   const partKey = cb.dataset.part;
-  ensureProgressBucket(partKey);
 
   const firstUnchecked = getFirstUnchecked(cbs);
   if (!firstUnchecked) return;
@@ -571,14 +594,17 @@ content.addEventListener("click", async (e) => {
   // Om användaren klickade exakt rätt rad → använd den
   const target = (cb === firstUnchecked) ? cb : firstUnchecked;
 
+  const nextProgress = cloneProgress(currentProgress);
+  ensureProgressBucket(partKey, nextProgress);
+  nextProgress.checked[partKey][target.dataset.row] = true;
+  if (!(await saveProgressChange(nextProgress))) return;
+
   target.checked = true;
-  currentProgress.checked[partKey][target.dataset.row] = true;
 
   const rowEl = target.closest(".row-item");
   setRowDone(rowEl, true);
   updateNextRowHighlight(card);
 
-  await saveProgress(currentProgress);
   updatePartProgressUI(partKey);
 });
 
@@ -593,19 +619,21 @@ content.addEventListener("contextmenu", async (e) => {
   if (!cbs.length) return;
 
   const partKey = cbs[0].dataset.part;
-  ensureProgressBucket(partKey);
 
   const lastChecked = getLastChecked(cbs);
   if (!lastChecked) return;
 
+  const nextProgress = cloneProgress(currentProgress);
+  ensureProgressBucket(partKey, nextProgress);
+  nextProgress.checked[partKey][lastChecked.dataset.row] = false;
+  if (!(await saveProgressChange(nextProgress))) return;
+
   // avmarkera senaste klara
   lastChecked.checked = false;
-  currentProgress.checked[partKey][lastChecked.dataset.row] = false;
 
   const rowEl = lastChecked.closest(".row-item");
   setRowDone(rowEl, false);
 
-  await saveProgress(currentProgress);
   updatePartProgressUI(partKey);
   updateNextRowHighlight(card);
 });
@@ -615,10 +643,15 @@ resetBtn?.addEventListener("click", async () => {
   const ok = confirm("Rensa all progress för detta mönster?");
   if (!ok) return;
 
-  await idbDelete("progress", currentPattern.id);
-  currentProgress = progressDefault(currentPattern.id);
+  try {
+    await idbDelete("progress", currentPattern.id);
+  } catch (error) {
+    console.error("Progressen kunde inte rensas:", error);
+    alert("Progressen kunde inte rensas. Försök igen.");
+    return;
+  }
 
-  // rendera om
+  currentProgress = progressDefault(currentPattern.id);
   renderPattern(currentPattern);
 });
 
@@ -635,19 +668,26 @@ async function main() {
     return;
   }
 
-  const pattern = await idbGet("patterns", id);
-  console.log("pattern från IndexedDB:", pattern);
-  if (!pattern) {
+  try {
+    const pattern = await idbGet("patterns", id);
+    if (!pattern) {
+      notFound.classList.remove("d-none");
+      resetBtn.disabled = true;
+      return;
+    }
+
+    currentProgress = await loadProgress(pattern.id);
+    renderPattern(pattern);
+
+    // öppna första delen som inte är klar automatiskt
+    openRelevantPart(pattern);
+  } catch (error) {
+    console.error("Mönstret kunde inte läsas från IndexedDB:", error);
+    content.replaceChildren();
+    notFound.textContent = "Mönstret kunde inte öppnas. Kontrollera lokal lagring och försök ladda om sidan.";
     notFound.classList.remove("d-none");
     resetBtn.disabled = true;
-    return;
   }
-
-  currentProgress = await loadProgress(pattern.id);
-  renderPattern(pattern);
-  
-  // öppna första delen som inte är klar automatiskt
-  openRelevantPart(pattern);
 }
 
 main();

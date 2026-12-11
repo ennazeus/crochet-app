@@ -10,6 +10,14 @@ const form = document.querySelector("form");
 const partsContainer = document.getElementById("partsContainer");
 const addPartBtn = document.getElementById("addPartBtn");
 
+function reportStorageError(message, error) {
+  console.error(message, error);
+  const details = error instanceof Error && error.message
+    ? `\n\n${error.message}`
+    : "";
+  alert(`${message}${details}`);
+}
+
 // Förhindra att Enter i formuläret skickar det (förutom i textarea)
 form?.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") {
@@ -1033,7 +1041,6 @@ partsContainer?.addEventListener("blur", (e) => {
   if (!rowsContainer) return;
 
   sortRowsByNumber(rowsContainer);
-  normalizeRowNumbers(rowsContainer);
 
   const card = rowsContainer.closest(".card");
   const partIdx = card.dataset.partIndex;
@@ -1051,7 +1058,8 @@ async function fillFormFromPattern(p) {
   partIndex = 0;
 
   for (const part of (p.parts || [])) {
-    addPart(part.name || "", part.part_id, false); // <-- behåll part_id!
+    const partId = part.part_id || crypto.randomUUID();
+    addPart(part.name || "", partId, false);
     const card = partsContainer.lastElementChild;
 
 
@@ -1089,7 +1097,7 @@ async function fillFormFromPattern(p) {
       preview.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
 
       // Återställ state så submit-logiken fungerar
-      partImageState.set(part.part_id, {
+      partImageState.set(partId, {
         blob: part.image,
         meta: part.imageMeta,
         removeFlag: false
@@ -1113,14 +1121,34 @@ async function fillFormFromPattern(p) {
 }
 
 if (editId) {
-  const p = await idbGet("patterns", editId);
-  if (p) await fillFormFromPattern(p);
+  const submitButton = form?.querySelector('button[type="submit"]');
+  try {
+    const p = await idbGet("patterns", editId);
+    if (!p) throw new Error("Mönstret kunde inte hittas.");
+    await fillFormFromPattern(p);
+  } catch (error) {
+    reportStorageError("Mönstret kunde inte hämtas för redigering.", error);
+    if (submitButton) submitButton.disabled = true;
+  }
 }
 
 // --- Submit: spara till IndexedDB ---
 form?.addEventListener("submit", async (evt) => {
   evt.preventDefault();
-  if (!form.checkValidity()) return;
+  const submitButton = form.querySelector('button[type="submit"]');
+  if (submitButton?.disabled || !form.checkValidity()) return;
+
+  const originalButtonContent = submitButton?.innerHTML;
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "Sparar…";
+  }
+
+  const restoreSubmitButton = () => {
+    if (!submitButton) return;
+    submitButton.disabled = false;
+    submitButton.innerHTML = originalButtonContent;
+  };
 
   const fd = new FormData(form);
   const now = Date.now();
@@ -1139,7 +1167,18 @@ form?.addEventListener("submit", async (evt) => {
 
   let existing = null;
   if (editId) {
-    existing = await idbGet("patterns", editId);
+    try {
+      existing = await idbGet("patterns", editId);
+    } catch (error) {
+      reportStorageError("Mönstret kunde inte läsas inför sparning.", error);
+      restoreSubmitButton();
+      return;
+    }
+    if (!existing) {
+      reportStorageError("Mönstret kunde inte sparas.", new Error("Mönstret kunde inte hittas."));
+      restoreSubmitButton();
+      return;
+    }
     if (existing?.createdAt) pattern.createdAt = existing.createdAt;
   }
 
@@ -1241,7 +1280,13 @@ form?.addEventListener("submit", async (evt) => {
     pattern.imageMeta = existing.imageMeta || null;
   }
 
-  await idbPut("patterns", pattern);
+  try {
+    await idbPut("patterns", pattern);
+  } catch (error) {
+    reportStorageError("Mönstret kunde inte sparas. Dina ändringar finns kvar i formuläret.", error);
+    restoreSubmitButton();
+    return;
+  }
 
   window.location.href = `pattern.html?id=${encodeURIComponent(pattern.id)}`;
 });
