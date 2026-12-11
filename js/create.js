@@ -2,7 +2,6 @@ import { registerPWA } from "./pwa.js";
 registerPWA();
 import { idbGet, idbPut } from "./db.js";
 import { imageFileToResizedBlob } from "./image.js";
-
 import { escapeAttr } from "./utils.js";
 
 // --- Elementreferenser ---

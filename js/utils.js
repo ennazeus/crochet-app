@@ -7,7 +7,7 @@ export const CURRENT_BACKUP_VERSION = 2;
 export const APP_VERSION = "1.1.0";
 
 
-
+/** slugify - gör om strängen till en URL-vänlig webbadress (för filnamn, id osv) */
 export function slugify(text) {
   return text
     .toLowerCase()
@@ -49,7 +49,23 @@ export function qsa(selector, root = document) {
   return Array.from(root.querySelectorAll(selector));
 }
 
+/**
+ * Triggers a download of the given object as a JSON file.
+ * @param {Object} obj - The object to be saved as JSON.
+ * @param {string} filename - The name of the file to be downloaded.
+ */
 export function downloadJson(obj, filename) {
+  // Validate filename: must be a non-empty string and not contain illegal characters
+  if (
+    typeof filename !== "string" ||
+    filename.trim() === "" ||
+    /[\\/:*?"<>|]/.test(filename)
+  ) {
+    throw new Error(
+      "Invalid filename. It must be a non-empty string and cannot contain \\ / : * ? \" < > |"
+    );
+  }
+
   const blob = new Blob(
     [JSON.stringify(obj, null, 2)],
     { type: "application/json" }

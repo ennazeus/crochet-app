@@ -22,60 +22,48 @@ exportBackupBtn?.addEventListener("click", async () => {
 });
 
 importFileInput?.addEventListener("change", async (e) => {
-
   const file = e.target.files[0];
   if (!file) return;
-
   try {
-
     const text = await file.text();
     const data = JSON.parse(text);
-
     if (!data || !data.schema) {
       throw new Error("Filen är inte en giltig backup.");
     }
-
+    // Bekräfta inäsning av mönster 
     if (data.schema === "crochet-app-pattern") {
-
       const name = data.patternName ?? "Pattern";
-
       const ok = confirm(`Import pattern "${name}"?`);
-
       if (!ok) return;
-
-    } else if (data.schema === "crochet-app-backup") {
-
+    } 
+    // Bekräfta inläsning av backup
+    else if (data.schema === "crochet-app-backup") {
       const count = Array.isArray(data.patterns) ? data.patterns.length : 0;
-
       const ok = confirm(
         `Restore backup with ${count} patterns?\n\nThis will replace all existing patterns.`
       );
-
       if (!ok) return;
-
-    } else {
+    } 
+    else {
       throw new Error("Okänt filformat.");
     }
 
+    // Importera filen
     await importAllFromFile(file);
-
     alert("Import klar!");
-
     location.reload();
-
   } catch (err) {
     alert(err.message);
   }
-
   e.target.value = "";
 });
 
+// Rendera listan med mönster
 async function renderList() {
   list.innerHTML = "";
-
+  // Hämta alla mönster från databasen
   let patterns = await idbGetAll("patterns");
-
-  // sortera senaste först
+  // Sortera senaste först
   patterns.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
   if (!patterns.length) {
@@ -85,6 +73,7 @@ async function renderList() {
 
   empty?.classList.add("d-none");
 
+  // För varje mönster, skapa ett list-item
   for (const p of patterns) {
     const li = document.createElement("li");
     li.className = "list-group-item";
@@ -99,9 +88,17 @@ async function renderList() {
       const url = URL.createObjectURL(p.image);
       thumb.src = url;
 
-      thumb.addEventListener("load", () => {
+      // Revoke object URL när bilden tas bort från DOM
+      // Add "once" option if supported, otherwise fallback to manual removal
+      const revokeUrl = () => {
         URL.revokeObjectURL(url);
-      }, { once: true });
+        thumb.removeEventListener("load", revokeUrl);
+      };
+      try {
+        thumb.addEventListener("load", revokeUrl, { once: true });
+      } catch (e) {
+        thumb.addEventListener("load", revokeUrl);
+      }
 
       row.appendChild(thumb);
     }
