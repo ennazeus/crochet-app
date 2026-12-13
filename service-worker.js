@@ -32,6 +32,7 @@ const PRECACHE_URLS = [
   "./resources/favicon.png"
 ];
 
+// Install: cacha app shell
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     try {
@@ -66,7 +67,7 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// Helpers
+// Cache-hjälpfunktioner
 async function cacheResponse(cache, req, response) {
   if (response && response.ok) {
     try {
@@ -78,6 +79,7 @@ async function cacheResponse(cache, req, response) {
   return response;
 }
 
+// Cache-first: returnera cache om den finns, annars hämta från nätet
 async function cacheFirst(req) {
   let cache;
   try {
@@ -92,8 +94,11 @@ async function cacheFirst(req) {
   return cache ? cacheResponse(cache, req, fresh) : fresh;
 }
 
+// Stale-while-revalidate: returnera cache om den finns, 
+// annars hämta från nätet och uppdatera cache
 async function staleWhileRevalidate(req, event) {
   const cachePromise = caches.open(RUNTIME);
+
   const cachedPromise = cachePromise
     .then((cache) => cache.match(req))
     .catch((err) => {
@@ -119,6 +124,7 @@ async function staleWhileRevalidate(req, event) {
   return cached || (await fetchPromise) || new Response("Offline", { status: 503 });
 }
 
+// Network-first: hämta från nätet, annars returnera cache
 async function networkFirst(req) {
   try {
     const fresh = await fetch(req);
@@ -141,6 +147,7 @@ async function networkFirst(req) {
   }
 }
 
+// Fetch: hantera förfrågningar
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);

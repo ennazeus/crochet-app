@@ -1,5 +1,10 @@
 // js/pwa.js
+
+// Service Worker och PWA-registrering
+
+// Skapar en behållare för ett meddelande om att en ny appversion finns
 function ensureUpdateToast() {
+  // Kontrollera om behållaren redan finns
   let host = document.getElementById("pwaUpdateToastHost");
   if (host) return host;
 
@@ -17,14 +22,22 @@ function ensureUpdateToast() {
   return host;
 }
 
+// Håller reda på om användaren har avvisat uppdateringsmeddelandet
 let dismissedWorker = null;
+
+// Håller reda på om användaren har begärt en uppdatering
 let updateRequested = false;
 
+// Visar ett meddelande om att en ny version finns
 function showUpdateToast(worker) {
+
+  // Om användaren redan har avvisat uppdateringsmeddelandet, visa det inte igen
   if (!worker || worker === dismissedWorker) return;
 
+  // Hämta behållaren för meddelandet
   const host = ensureUpdateToast();
 
+  // Visa meddelandet 
   host.innerHTML = `
     <div class="toast show align-items-center text-bg-dark border" role="alert" aria-live="assertive" aria-atomic="true"
          style="max-width: 520px; width: 100%;">
@@ -40,6 +53,7 @@ function showUpdateToast(worker) {
     </div>
   `;
 
+  // Lyssna på klick på uppdateringsknappen
   host.querySelector("#pwaUpdateNow")?.addEventListener("click", (event) => {
     const button = event.currentTarget;
     updateRequested = true;
@@ -47,25 +61,35 @@ function showUpdateToast(worker) {
     button.textContent = "Uppdaterar…";
     worker.postMessage({ type: "SKIP_WAITING" });
   });
+  // Lyssna på klick på avvisningsknappen
   host.querySelector("#pwaUpdateLater")?.addEventListener("click", () => {
     dismissedWorker = worker;
     host.innerHTML = "";
   });
 }
 
+// Registrerar service worker och hanterar uppdateringar
 export async function registerPWA() {
+  // Om service workers inte stöds, gör inget
   if (!("serviceWorker" in navigator)) return;
 
   try {
+
+    // Registrera service worker
     const reg = await navigator.serviceWorker.register("./service-worker.js");
 
+    // Om det redan finns en väntande service worker, visa uppdateringsmeddelandet
     showUpdateToast(reg.waiting);
 
+    // Lyssna på när en ny service worker hittas
     reg.addEventListener("updatefound", () => {
       const newWorker = reg.installing;
       if (!newWorker) return;
 
       newWorker.addEventListener("statechange", () => {
+
+        // Om den nya service workern är installerad och det redan finns
+        // en kontrollerande service worker, visa uppdateringsmeddelandet 
         if (
           newWorker.state === "installed" &&
           navigator.serviceWorker.controller &&
@@ -78,6 +102,7 @@ export async function registerPWA() {
 
     let hasController = Boolean(navigator.serviceWorker.controller);
     let refreshing = false;
+    // Lyssna på när service workern ändras (t.ex. när den nya service workern tar över)
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       const shouldReload = hasController || updateRequested;
       hasController = true;
@@ -87,6 +112,7 @@ export async function registerPWA() {
       window.location.reload();
     });
 
+    // Lyssna på när sidan blir synlig igen, och kontrollera om det finns en ny service worker
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
       reg.update().catch((err) => {
@@ -116,6 +142,7 @@ let wasOffline = false;
 function updateOnlineStatus() {
   const banner = ensureOfflineBanner();
 
+  // Om vi är offline, visa offlinebannern
   if (!navigator.onLine) {
     wasOffline = true;
     banner.textContent = "Du är offline";
@@ -124,12 +151,15 @@ function updateOnlineStatus() {
     return;
   }
 
+  // Vi är online men var inte offline innan, gör inget
   if (!wasOffline) return;
 
+  // Vi var offline men är nu online, visa online-bannern
   banner.textContent = "Du är online igen";
   banner.style.background = "#198754";
   banner.classList.add("show");
 
+  // Ta bort online-bannern efter 2 sekunder
   setTimeout(() => {
     banner.classList.remove("show");
   }, 2000);
@@ -137,6 +167,7 @@ function updateOnlineStatus() {
   wasOffline = false;
 }
 
+// Lyssna på online/offline events
 window.addEventListener("online", updateOnlineStatus);
 window.addEventListener("offline", updateOnlineStatus);
 

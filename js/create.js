@@ -9,6 +9,7 @@ const form = document.querySelector("form");
 const partsContainer = document.getElementById("partsContainer");
 const addPartBtn = document.getElementById("addPartBtn");
 
+// --- Felhantering ---
 function reportStorageError(message, error) {
   console.error(message, error);
   const details = error instanceof Error && error.message
@@ -110,7 +111,7 @@ let partIndex = 0;
 
 const partImageState = new Map();
 
-/// Skapar ett nytt varv-input med rätt namn och index, 
+// Skapar ett nytt varv-input med rätt namn och index, 
 // och returnerar det som ett DOM-element.
 function createRow(partIdx, rowIdx, instructionValue = "", rowNumberValue = "") {
   const row = document.createElement("div");

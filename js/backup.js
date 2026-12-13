@@ -12,7 +12,6 @@ function migrateBackup(data) {
     switch (version) {
 
       case 1:
-
         version = 2;
         break;
 
@@ -23,6 +22,7 @@ function migrateBackup(data) {
   return data;
 }
 
+// Exportera ett enskilt delmönster
 async function exportPart(part) {
   const partImageDataUrl = part.image
     ? await blobToDataUrl(part.image)
@@ -37,6 +37,7 @@ async function exportPart(part) {
   };
 }
 
+// Exportera ett enskilt mönster
 async function exportPattern(pattern) {
 
   const imageDataUrl = pattern.image
@@ -57,10 +58,10 @@ async function exportPattern(pattern) {
   };
 }
 
+// Exportera ett enskilt mönster som JSON-fil
 export async function exportSinglePattern(patternId) {
 
   const patterns = await idbGetAll("patterns");
-
   const pattern = patterns.find(p => p.id === patternId);
 
   if (!pattern) {
@@ -85,6 +86,7 @@ export async function exportSinglePattern(patternId) {
   downloadJson(exportObj, filename);
 }
 
+// Exportera alla mönster och progress som en backup-fil
 export async function exportAll() {
 
   const patterns = await idbGetAll("patterns");
@@ -105,7 +107,7 @@ export async function exportAll() {
 
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
 
-  downloadJson(exportObj, `crochet-app-backup-${ts}.json`);
+  downloadJson(exportObj, `crochet-backup-${ts}.json`);
 }
 
 export async function previewImportFile(file) {
@@ -141,6 +143,7 @@ export async function previewImportFile(file) {
   throw new Error("Okänt filformat.");
 }
 
+// Importera en delmönster från en backup-fil
 async function importPart(part) {
 
   let imageBlob = null;
@@ -167,6 +170,7 @@ async function importPart(part) {
   };
 }
 
+// Importerar ett mönster från en backup-fil
 async function importPattern(p) {
 
   if (!p.id) {
@@ -187,10 +191,12 @@ async function importPattern(p) {
     if (imageData) imageBlob = await dataUrlToBlob(imageData);
   }
 
+  // Importera delmönster
   const parts = await Promise.all(
     (p.parts || []).map(part => importPart(part))
   );
 
+  // Ta bort bilddataUrl från mönstret, vi sparar bilden som Blob istället
   const { imageDataUrl, parts: _, ...rest } = p;
 
   return {
@@ -201,6 +207,7 @@ async function importPattern(p) {
   };
 }
 
+// Importera ett enskilt mönster från en backup-fil
 async function importPatternFromFile(data) {
 
   // MIGRERA TILL SENASTE VERSION (behövs inte för nuvarande filformat)
@@ -210,6 +217,7 @@ async function importPatternFromFile(data) {
     throw new Error("Filen innehåller inget mönster.");
   }
 
+  // Importera mönstret
   const pattern = await importPattern(data.pattern);
 
   if (!pattern) {
@@ -220,6 +228,7 @@ async function importPatternFromFile(data) {
   // befintliga mönster vid import av enskilt mönster
   pattern.id = crypto.randomUUID();
 
+  // Spara mönstret i databasen
   await idbRunTransaction(
     ["patterns"],
     "readwrite",
@@ -232,7 +241,7 @@ async function importPatternFromFile(data) {
   return pattern;
 }
 
-
+// Importera en fullständig backup med mönster och progress
 async function importFullBackup(data) {
 
   // MIGRERA TILL SENASTE VERSION
@@ -240,7 +249,6 @@ async function importFullBackup(data) {
 
   const patterns = Array.isArray(data.patterns) ? data.patterns : [];
   const progress = Array.isArray(data.progress) ? data.progress : [];
-
 
   const convertedPatterns = (
     await Promise.all(patterns.map(p => importPattern(p)))
@@ -252,6 +260,7 @@ async function importFullBackup(data) {
     pr => pr?.patternId && patternIds.has(pr.patternId)
   );
 
+  // Spara mönster och progress i databasen
   await idbRunTransaction(
     ["patterns", "progress"],
     "readwrite",
@@ -276,6 +285,7 @@ async function importFullBackup(data) {
   };
 }
 
+// Importera backup-fil (mönster eller fullständig backup)
 export async function importAllFromFile(file) {
 
   const text = await file.text();
@@ -296,10 +306,12 @@ export async function importAllFromFile(file) {
     throw new Error("Backupen är från en nyare version av appen.");
   }
 
+  // Importera backup
   if (data.schema === "crochet-app-backup") {
     return importFullBackup(data);
   }
 
+  // Importera enskilt mönster
   if (data.schema === "crochet-app-pattern") {
     return importPatternFromFile(data);
   }
